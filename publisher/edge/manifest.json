@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "version": "0.3.28",
+  "name": "Project AB · Edge 上傳器",
+  "permissions": [
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://studio.youtube.com/*",
+    "https://www.instagram.com/*",
+    "https://www.facebook.com/*",
+    "https://www.tiktok.com/*",
+    "https://x.com/*",
+    "https://business.facebook.com/*",
+    "https://graph.facebook.com/*",
+    "https://rupload.facebook.com/*"
+  ],
+  "action": {
+    "default_title": "開啟 Project AB 上傳器"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

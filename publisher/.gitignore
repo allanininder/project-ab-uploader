@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+dist/
+build/
+*.db*
+*.sqlite*
+*.mp4
+*.bak
+*.lock
+*.log
+*.json
+.env*
+*.pem
+*.key
