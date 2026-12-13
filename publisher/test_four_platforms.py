@@ -41,7 +41,7 @@ class FourPlatformTests(unittest.TestCase):
             dispatched.extend(sites)
             return sites[0] + ' · success'
         class Web:
-            def __init__(self, db, ep, video, sites, disclose):
+            def __init__(self, db, ep, video, sites, disclose, pending=None):
                 self.sites = sites
                 self.results = {}
             def serve(self, open_edge):
@@ -102,6 +102,12 @@ class FourPlatformTests(unittest.TestCase):
         class ImmediateThread:
             def __init__(self, target, daemon): self.target = target
             def start(self): self.target()
+        def fake_publish(*args, sites, **kwargs):
+            site, = sites
+            calls.append(site)
+            if site == 'TikTok':
+                return getattr(self, 'queue_result', 'TikTok Studio 已核對公開')
+            return '平台已回覆送出'
         def panel(app, title):
             window = tk.Toplevel(root)
             window.withdraw()
@@ -115,7 +121,7 @@ class FourPlatformTests(unittest.TestCase):
              patch.object(episode_queue, 'youtube_disclosure', return_value=False), \
              patch.object(episode_queue.threading, 'Event', FastEvent), \
              patch.object(episode_queue.threading, 'Thread', ImmediateThread), \
-             patch.object(episode_queue, 'publish_episode', side_effect=lambda *a, **kw: calls.extend(kw['sites']) or getattr(self,'queue_result','平台已回覆送出')):
+             patch.object(episode_queue, 'publish_episode', side_effect=fake_publish):
             episode_queue.open_queue(app, [self.ep, dict(self.ep, episode=self.ep['episode']+1)])
             window = root.winfo_children()[0]
             frame = window.winfo_children()[0]
@@ -138,6 +144,10 @@ class FourPlatformTests(unittest.TestCase):
                 self.assertEqual(calls, ['TikTok', 'X', 'TikTok', 'X'])
                 self.assertEqual(waits, [(3600, ['TikTok', 'X'])])
             window.destroy()
+
+    def test_tiktok_submission_without_public_confirmation_stops_queue(self):
+        self.queue_result = '平台已回覆送出'
+        self.test_hidden_queue_selected_sites_exclude_instagram()
 
     def test_failed_episode_stops_without_hour_wait_or_next_episode(self):
         self.queue_result = '待核對 · 文案不符'

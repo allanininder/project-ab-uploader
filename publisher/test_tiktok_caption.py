@@ -46,7 +46,7 @@ with sync_playwright() as pw:
     page.evaluate("editor.querySelector('span').textContent += ' extra'")
     assert '不符' in page.evaluate('(ep)=>tiktokTest.tiktokCaptionIssue(ep)',ep)
     # Studio can place multiple line blocks inside a single data-block wrapper.
-    ep26 = next(item for item in json.loads((Path(__file__).parent / 'episodes.json').read_text(encoding='utf-8')) if item['episode'] == 26)
+    ep26 = dict(episode=26, title="The blue pencil", caption="A question about feelings.\n#Feelings #Shorts")
     ep26['title'] = f"{ep26['episode']:03}｜{ep26['title']}"
     page.evaluate('''(ep) => {
         const text = (ep.title + "\\n\\n" + ep.caption).replace(/\\n{2,}/g, "\\n");
@@ -108,7 +108,7 @@ with sync_playwright() as pw:
     page.evaluate("(ep)=>{render('\\n'+ep.caption);count.textContent=((ep.title+'\\n'+ep.caption).length+1)+' / 2200'}",preview_ep)
     assert '字數計數器與' in issue()
     page.evaluate("document.querySelector('.meta-data-top').remove()")
-    ep67 = dict(json.loads((Path(__file__).parent / 'episodes.json').read_text('utf-8'))[66])
+    ep67 = dict(episode=67, title="How does rain form?", caption="Clouds and rain.\n#Science #Shorts", filename="067-rain.mp4")
     ep67['title'] = '067｜' + ep67['title']
     page.evaluate(r"""ep=>{
         const full=(ep.title+'\n'+ep.caption).replace(/\n{2,}/g,'\n');

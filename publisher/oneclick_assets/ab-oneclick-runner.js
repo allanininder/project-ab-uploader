@@ -1,5 +1,14 @@
 "use strict";
 async function runOneEpisode(){
+ const panelUrl=location.href;
+ async function closeCompletedPanel(){
+  // getCurrent only identifies this extension page. Edge may omit Tab.url
+  // without the broad tabs permission. Never look up the active user tab.
+  const self=await chrome.tabs.getCurrent();
+  if(self?.id==null || location.href!==panelUrl || (self.url && self.url!==panelUrl))return;
+  if(panelUrl!==chrome.runtime.getURL("ab-oneclick.html")+"#"+config.ticket)return;
+  await chrome.tabs.remove(self.id);
+ }
  const config=await (await fetch(chrome.runtime.getURL("ab-oneclick-job.json"),{cache:"no-store"})).json();
  if(location.hash.slice(1)!==config.ticket || Date.now()>config.expires)throw Error("請從桌面工作台重新開啟本集");
  const endpoint="http://127.0.0.1:"+Number(config.port)+"/"+config.ticket;
@@ -18,8 +27,7 @@ async function runOneEpisode(){
   const saved=await notify("result",{site:"YouTube",state});
   await notify("done");
   $("#note").textContent=saved.state;
-  const self=await chrome.tabs.getCurrent();
-  if(self?.id!=null && self.url===location.href)await tabCall("remove",self.id);
+  await closeCompletedPanel();
   return;
  }
  const ep=publishingEpisode(job.episode);
@@ -83,8 +91,7 @@ async function runOneEpisode(){
  if(completed.length===job.sites.length){
   try{await cleanupPublishedTabs(ep,completed)}catch{}
   // The result was acknowledged by the desktop before this job panel closes.
-  const self=await chrome.tabs.getCurrent();
-  if(self?.id!=null && self.url===location.href)await chrome.tabs.remove(self.id);
+  await closeCompletedPanel();
  }
 }
 runOneEpisode().catch(error=>document.getElementById("note").textContent=error.message);

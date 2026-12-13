@@ -1,4 +1,5 @@
 from pathlib import Path
+from qa_fixtures import EP
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import sqlite3, threading, urllib.request, urllib.parse
@@ -20,14 +21,14 @@ def check_receipts(tmp, file):
         desk.setup(db)
         db.execute("insert into settings values('token',?)", (desk.win32crypt.CryptProtectData(b"test",None,None,None,None,0),))
         for i, (response, fragment, vid) in enumerate([
-            ({"id": None}, "已開始", ""),
-            ({"id": "   "}, "已開始", ""),
+            ({"id": None}, "未回傳有效影片 ID", ""),
+            ({"id": "   "}, "未回傳有效影片 ID", ""),
             ({"id": "abc", "status": None}, "可見性待核對", "abc"),
             ({"id": "def", "status": {"privacyStatus": "public","uploadStatus":"rejected"}}, "未完成：rejected", "def"),
             ({"id": "ghi", "status": {"privacyStatus":"private"}}, "可見性：private", "ghi"),
             ({"id": "jkl", "status": {"privacyStatus":"public"}}, "公開發布，待處理", "jkl")
         ]):
-            e = desk.EP[30+i]
+            e = EP[30+i]
             with patch("transfers.access", return_value="test"), patch("transfers.request", side_effect=[
                 R(headers={"Location":"https://www.googleapis.com/session"}), R(response)]) as calls:
                 transfers.batch(db,e,file,["YouTube"],{})
@@ -36,12 +37,12 @@ def check_receipts(tmp, file):
                 assert "略過" in transfers.batch(db,e,file,["YouTube"],{}) and calls.call_count == 2
         start = {"video_id":123, "upload_url":"https://rupload.facebook.com/upload"}
         for i, (responses, fragment, vid) in enumerate([
-            ([{"video_id":None}], "已開始", ""),
+            ([{"video_id":None}], "未回傳有效影片 ID", ""),
             ([start, {"success":"false"}], "已取得", "123"),
             ([start, {"success":True}, {"success":False}], "已取得", "123"),
             ([start, {"success":True}, {"success":True}], "待處理", "123")
         ]):
-            e = desk.EP[30+i]
+            e = EP[30+i]
             with patch("meta.api", side_effect=responses) as calls:
                 transfers.batch(db,e,file,["Facebook"],{})
                 state, stored = db.execute("select state,id from progress where n=? and s='Facebook'",(e["episode"],)).fetchone()
@@ -52,7 +53,7 @@ def check_receipts(tmp, file):
             ([start], "傳送影片時", "123"),
             ([start, {"success":True}], "送出發布要求時", "123"),
         ]):
-            e = desk.EP[60+i]
+            e = EP[60+i]
             with patch("meta.api",side_effect=[*prefix,MetaAuthorizationError("HTTP 401")]) as calls:
                 assert phase in transfers.batch(db,e,file,["Facebook"],{})
                 state, vid = db.execute("select state,id from progress where n=? and s='Facebook'",(e["episode"],)).fetchone()
@@ -60,7 +61,7 @@ def check_receipts(tmp, file):
                 assert "略過" in transfers.batch(db,e,file,["Facebook"],{}) and calls.call_count==len(prefix)+1
                 if i==0:
                     from meta import save_verified_page_token
-                    other=desk.EP[70]
+                    other=EP[70]
                     assert "尚未送出" in transfers.batch(db,other,file,["Facebook"],{})
                     assert calls.call_count==1
                     db.execute("insert into progress values(?, 'Facebook', ?, '123')",(other["episode"],state))
@@ -70,7 +71,7 @@ def check_receipts(tmp, file):
 
 def check_disclosure(tmp, file):
     path = Path(tmp) / "disclosure.db"
-    e = desk.EP[40]
+    e = EP[40]
     n = e["episode"]
     with closing(sqlite3.connect(path)) as db, db:
         desk.setup(db)
@@ -87,38 +88,39 @@ def check_disclosure(tmp, file):
         for site in ("Facebook", *oneclick.WEB):
             db.execute("insert into progress values(?,?,?,?)",(n,site,"已核對","example"))
     with patch("oneclick.batch",return_value="YouTube · 測試") as adapter:
-        oneclick.publish_episode(path,e,file,False,None)
+        oneclick.publish_episode(path,e,file,False,None,sites=["YouTube"])
         assert adapter.call_args.args[-1] == {"ai":True}
     with closing(sqlite3.connect(path)) as db, db:
         multi_ui.save_youtube_disclosure(db,n,False)
     with patch("oneclick.batch",return_value="YouTube · 測試") as adapter:
-        oneclick.publish_episode(path,e,file,True,None)
+        oneclick.publish_episode(path,e,file,True,None,sites=["YouTube"])
         assert adapter.call_args.args[-1] == {"ai":False}
 
 def check_queue_restart(app, file):
-    episode = dict(app.current(), filename=file.name, size=file.stat().st_size)
+    episode = dict(EP[20], filename=file.name, size=file.stat().st_size)
     def immediate_thread(target, daemon):
         return SimpleNamespace(start=target)
     with patch("episode_queue.saved_name",return_value="Project.AB"), patch("episode_queue.filedialog.askdirectory",return_value=str(file.parent)), patch("episode_queue.messagebox.askyesno",return_value=True):
         episode_queue.open_queue(app,[episode])
+        app.root.winfo_children()[-1].withdraw()
         window = app.root.winfo_children()[-1]
         frame = window.winfo_children()[0]
         buttons = {w.cget("text"):w for w in frame.winfo_children() if isinstance(w,ttk.Button)}
         launch = buttons["選擇影片資料夾並開始"]
         cancel = buttons["完成目前請求後停止"]
         log = next(w for w in frame.winfo_children() if isinstance(w,ttk.Treeview))
-        def cancel_after_first(*args):
+        def cancel_after_first(*args, **kwargs):
             cancel.invoke()
-            return "已處理"
-        with patch("episode_queue.threading.Thread",side_effect=immediate_thread), patch("episode_queue.batch",side_effect=cancel_after_first) as send:
+            return "平台已回覆送出"
+        with patch("episode_queue.threading.Thread",side_effect=immediate_thread), patch("episode_queue.publish_episode",side_effect=cancel_after_first) as send:
             launch.invoke()
             assert send.call_count == 1 and launch.instate(["!disabled"])
             assert "未執行" in [log.set(row,"result") for row in log.get_children()]
             send.side_effect = None
-            send.return_value = "已核對"
+            send.side_effect = lambda *args, sites, **kwargs: "TikTok Studio 已核對公開" if sites == ["TikTok"] else "平台已回覆送出"
             launch.invoke()
-            assert send.call_count == 3 and len(log.get_children()) == 2
-            assert all(log.set(row,"result")=="已核對" for row in log.get_children())
+            assert send.call_count == 5 and len(log.get_children()) == 4
+            assert all(episode_queue.acknowledged(log.set(row,"site"), log.set(row,"result")) for row in log.get_children())
         window.destroy()
 
 def test():
@@ -128,7 +130,7 @@ def test():
         check_receipts(tmp, file)
         check_disclosure(tmp, file)
         db.execute("insert into settings values('token',?)",(desk.win32crypt.CryptProtectData(b"example",None,None,None,None,0),))
-        ep=desk.EP[15];opts=dict(ai=True)
+        ep=EP[15];opts=dict(ai=True)
         events=[]
         def request(method,url,**kw):
             events.append(url)
@@ -152,9 +154,9 @@ def test():
             assert not any("tiktok" in url for url in events)
             count=len(events);transfers.batch(db,ep,file,sites,opts);assert len(events)==count
             with patch.dict(transfers.UPLOAD,{"YouTube":lambda *a:(_ for _ in ()).throw(ValueError("測試失敗"))}):
-                result=transfers.batch(db,desk.EP[16],file,["YouTube","TikTok"],opts)
+                result=transfers.batch(db,EP[16],file,["YouTube","TikTok"],opts)
                 assert "測試失敗" in result and db.execute("select id from progress where n=17 and s='TikTok'").fetchone()==("",)
-            assert "略過" in transfers.batch(db,desk.EP[14],file,["Facebook","YouTube"],opts)
+            assert "略過" in transfers.batch(db,EP[14],file,["Facebook","YouTube"],opts)
         from io import BytesIO
         class CallbackServer:
             def __init__(self,addr,handler):self.handler=handler
@@ -172,6 +174,7 @@ def test():
             with patch("accounts.HTTPServer",CallbackServer),patch("accounts.exchange",return_value={"access_token":"example","scope":"user.info.basic,video.publish","expires":9999999999}),patch("accounts.request",who):
                 assert "已連接" in accounts.login(site,{"id":"test"},browser,db)
                 assert accounts.access(db,site)=="example"
+        desk.EP = EP
         root=Tk();root.withdraw();app=desk.Desktop(root,Path(tmp));check_queue_restart(app,file);multi_ui.upload_dialog(app);root.update_idletasks();root.destroy();app.db.close()
     print("Two upload adapters and TikTok Studio handoff, receipts, duplicate prevention, partial failures, legacy queue, three OAuth callbacks and GUI OK")
 test()
